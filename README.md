@@ -6,5 +6,4 @@
     -Fatih Öztürk
     -Ahmet Burak Kaynak
     -Kerem Köken
-
-~selimkadiryaar31
+	-Yunus Emre Uğraş
