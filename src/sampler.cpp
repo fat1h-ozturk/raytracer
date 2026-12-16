@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 
@@ -43,13 +44,31 @@ SampleBudget SampleBudget::from_weights(const std::vector<float>& weights,
     // Hiç ağırlık yoksa (ör. model her yere 0 dediyse) eşit dağıt
     if (weight_sum <= 0.0) return SampleBudget(width, height, avg_spp);
 
+    long long used = 0;
     for (size_t i = 0; i < count; ++i) {
         const double share = remaining * std::max(0.0f, weights[i]) / weight_sum;
         const int extra = static_cast<int>(share);          // aşağı yuvarla
         budget.spp_[i] = std::min(1 + extra, max_spp);       // üst sınırı aşma
+        used += budget.spp_[i];
     }
-    // Not: yuvarlama ve max_spp sınırı yüzünden gerçek ortalama avg_spp'den biraz düşük
-    // çıkabilir; karşılaştırmada average() ile ölçülen gerçek değer raporlanmalı.
+
+    // Yuvarlama ve üst sınır yüzünden artan ışınlar, en yüksek ağırlıklı pikselden başlanarak
+    // birer birer verilir. Böylece toplam her zaman tam avg_spp · piksel sayısı olur (FORMAT.md §4)
+    // ve yöntemler eşit bütçeyle karşılaştırılabilir. avg_spp <= max_spp olduğu için döngü biter.
+    std::vector<size_t> order(count);
+    std::iota(order.begin(), order.end(), size_t{0});
+    std::stable_sort(order.begin(), order.end(),
+                     [&weights](size_t a, size_t b) { return weights[a] > weights[b]; });
+    long long left = static_cast<long long>(avg_spp) * static_cast<long long>(count) - used;
+    while (left > 0) {
+        for (size_t i : order) {
+            if (left == 0) break;
+            if (budget.spp_[i] < max_spp) {
+                ++budget.spp_[i];
+                --left;
+            }
+        }
+    }
     return budget;
 }
 

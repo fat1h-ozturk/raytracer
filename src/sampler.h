@@ -20,7 +20,7 @@ public:
     // Eşit dağıtım: her piksele spp ışın
     SampleBudget(int width, int height, int spp);
 
-    // Ağırlığa göre dağıtım. Ortalama ışın sayısı yaklaşık avg_spp olur (toplam bütçe sabit),
+    // Ağırlığa göre dağıtım. Toplam ışın her zaman tam avg_spp · piksel sayısıdır (bütçe sabit),
     // her piksel en az 1, en fazla max_spp ışın alır.
     static SampleBudget from_weights(const std::vector<float>& weights,
                                      int width, int height, int avg_spp, int max_spp);
