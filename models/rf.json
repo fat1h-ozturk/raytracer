@@ -1,0 +1,40 @@
+{
+  "train_scenes": "1-40",
+  "val_scenes": "41-50",
+  "train_pixels": 240000,
+  "val_pixels": 60000,
+  "candidates": [
+    {
+      "max_depth": 8,
+      "min_samples_leaf": 20,
+      "val_r2": 0.1915
+    },
+    {
+      "max_depth": 12,
+      "min_samples_leaf": 20,
+      "val_r2": 0.1871
+    },
+    {
+      "max_depth": 16,
+      "min_samples_leaf": 40,
+      "val_r2": 0.1919
+    }
+  ],
+  "chosen": {
+    "max_depth": 16,
+    "min_samples_leaf": 40
+  },
+  "train_seconds_all_candidates": 20.08,
+  "feature_importances": {
+    "color_diff_max": 0.0593,
+    "color_diff_mean": 0.7068,
+    "luma_std": 0.0544,
+    "normal_diff_max": 0.0051,
+    "depth_diff_max": 0.0127,
+    "object_edge_3x3": 0.0054,
+    "object_edge_5x5": 0.037,
+    "luma": 0.0606,
+    "hit": 0.0044,
+    "log_depth": 0.0544
+  }
+}
