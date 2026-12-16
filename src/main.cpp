@@ -7,10 +7,13 @@
 //   ./raytracer --spp 16 --out spp16.png --zoom 360,288,48,8    (kenarın yakın planı da yazılır)
 //   ./raytracer --spp 16 --benchmark                            (tek çekirdek vs tüm çekirdekler)
 //   ./raytracer --spp 4 --budget agirlik.csv --max-spp 32 --out uyarlamali.png
+//   ./raytracer --scene s.txt --width 128 --height 128 --gbuffer gbuffer.csv   (ML için ilk geçiş)
 
+#include "gbuffer.h"   // ML için ilk geçiş dosyası
 #include "image.h"
 #include "raytracer.h"   // Fatih: trace_ray, book_scene
 #include "sampler.h"
+#include "scene_io.h"   // Yunus Emre: sahne dosyası okuyucu
 #include "timer.h"
 
 #include <cstdlib>
@@ -20,6 +23,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -36,6 +40,7 @@ struct Options {
     std::string scene_path;            // --scene  (Yunus Emre'nin okuyucusu hazır olunca)
     std::string out_path = "out.png";  // --out    (aynı adla .csv de yazılır)
     std::string budget_path;           // --budget (ML'in ürettiği ağırlık dosyası)
+    std::string gbuffer_path;          // --gbuffer (ML için ilk geçiş; render yapılmaz)
     int width   = 512;                 // --width
     int height  = 512;                 // --height
     int spp     = 1;                   // --spp      (ortalama ışın/piksel)
@@ -55,7 +60,8 @@ static void print_usage() {
         "  --width  N         genislik                                  [512]\n"
         "  --height N         yukseklik                                 [512]\n"
         "  --spp    N         piksel basina (ortalama) isin             [1]\n"
-        "  --budget DOSYA     ML agirlik dosyasi (x,y,weight) -> uyarlamali ornekleme\n"
+        "  --budget DOSYA     agirlik dosyasi (x,y,weight) -> uyarlamali ornekleme\n"
+        "  --gbuffer DOSYA    yalniz ilk gecisi (piksel merkezi) yazar, render yapmaz\n"
         "  --max-spp N        uyarlamali modda piksel basina ust sinir  [64]\n"
         "  --threads N        is parcacigi sayisi, 0 = hepsi            [0]\n"
         "  --sampling MOD     random | stratified                      [stratified]\n"
@@ -108,6 +114,7 @@ static bool parse_args(int argc, char* argv[], Options& opt) {
         if      (arg == "--scene")   opt.scene_path  = value;
         else if (arg == "--out")     opt.out_path    = value;
         else if (arg == "--budget")  opt.budget_path = value;
+        else if (arg == "--gbuffer") opt.gbuffer_path = value;
         else if (arg == "--width")   ok = parse_int(value, opt.width);
         else if (arg == "--height")  ok = parse_int(value, opt.height);
         else if (arg == "--spp")     ok = parse_int(value, opt.spp);
@@ -154,6 +161,27 @@ static std::string strip_extension(const std::string& path) {
     return path.substr(0, dot);
 }
 
+// Yunus Emre'nin okuyucusunun verdiği SceneData'yı render çekirdeğinin Scene'ine çevirir
+static Scene to_scene(const rt::SceneData& data) {
+    const auto v = [](const rt::Vec3f& p) { return Vec3{p.x, p.y, p.z}; };
+    Scene s;
+    s.viewport_width = data.viewport.width;
+    s.viewport_height = data.viewport.height;
+    s.d = data.viewport.distance;
+    s.camera = v(data.camera.position);
+    if (data.camera.yaw_deg != 0 || data.camera.pitch_deg != 0)
+        std::cerr << "Uyari: kamera dondurme (kitap Bolum 5) desteklenmiyor, yaw/pitch yok sayildi\n";
+
+    s.lights.push_back({LightType::Ambient, data.ambient_intensity, {}});
+    for (const auto& p : data.point_lights)
+        s.lights.push_back({LightType::Point, p.intensity, v(p.position)});
+    for (const auto& d : data.directional_lights)
+        s.lights.push_back({LightType::Directional, d.intensity, v(d.direction)});
+    for (const auto& sp : data.spheres)
+        s.spheres.push_back({v(sp.center), sp.radius, v(sp.color), sp.specular, sp.reflective});
+    return s;
+}
+
 // --benchmark: aynı render'ı önce tek, sonra tüm iş parçacıklarıyla çalıştırıp süreleri kıyaslar
 template <typename TraceFn>
 static void run_benchmark(const Options& opt, const SampleBudget& budget, TraceFn trace) {
@@ -198,12 +226,10 @@ int main(int argc, char* argv[]) {
 #endif
 
     try {
-        // 1) Sahne
-        if (!opt.scene_path.empty()) {
-            // TODO (Yunus Emre hazır olunca): scene = load_scene(opt.scene_path);
-            std::cerr << "Uyari: sahne okuyucu henuz bagli degil, kitabin sahnesi kullaniliyor\n";
-        }
-        const Scene scene = book_scene();   // Fatih: kitaptaki örnek sahne (s. 26)
+        // 1) Sahne: dosya verildiyse Yunus Emre'nin okuyucusuyla, yoksa kitaptaki örnek sahne (Fatih)
+        const Scene scene = opt.scene_path.empty()
+            ? book_scene()
+            : to_scene(rt::load_scene_from_file(opt.scene_path));
 
         // 2) Işın bütçesi: dosya verildiyse ML ağırlıklarına göre, yoksa eşit
         const SampleBudget budget = opt.budget_path.empty()
@@ -217,13 +243,37 @@ int main(int argc, char* argv[]) {
         //    burada ondalıklı koordinatla uygulanır; böylece alt piksel konumları kaybolmaz.
         const double W = opt.width;
         const double H = opt.height;
-        const Vec3 O{0, 0, 0};   // kamera orijinde
-        auto trace = [&scene, O, W, H](float px, float py) {
+        const Vec3 O = scene.camera;
+        const int depth = 3;     // iç içe yansıma sınırı, kitaptaki gibi 3 (Bölüm 4)
+        auto ray_dir = [&scene, W, H](float px, float py) {
             const double cx = px - W / 2;   // tuval x: sağa artar
             const double cy = H / 2 - py;   // tuval y: yukarı artar
-            const Vec3 D{cx * scene.viewport_width / W, cy * scene.viewport_height / H, scene.d};
-            return trace_ray(scene, O, D, 1, kInfinity);
+            return Vec3{cx * scene.viewport_width / W, cy * scene.viewport_height / H, scene.d};
         };
+        auto trace = [&scene, &ray_dir, O, depth](float px, float py) {
+            return trace_ray(scene, O, ray_dir(px, py), 1, kInfinity, depth);
+        };
+
+        // 3a) ML için ilk geçiş: her pikselin merkezinden tek ışın; renk, uzaklık, normal ve küre
+        //     numarası gbuffer.csv'ye yazılır (FORMAT.md bölüm 2). Python bundan skor üretir.
+        if (!opt.gbuffer_path.empty()) {
+            std::vector<FirstHit> gbuffer(static_cast<std::size_t>(opt.width) * opt.height);
+            {
+                ScopedTimer timer("Ilk gecis");
+                #pragma omp parallel for schedule(dynamic, 4)
+                for (int y = 0; y < opt.height; ++y) {
+                    for (int x = 0; x < opt.width; ++x) {
+                        gbuffer[static_cast<std::size_t>(y) * opt.width + x] =
+                            first_hit(scene, O, ray_dir(x + 0.5f, y + 0.5f), depth);
+                    }
+                }
+            }
+            const std::filesystem::path dir = std::filesystem::path(opt.gbuffer_path).parent_path();
+            if (!dir.empty()) std::filesystem::create_directories(dir);
+            write_gbuffer_csv(opt.gbuffer_path, gbuffer, opt.width, opt.height);
+            std::cout << "Yazildi: " << opt.gbuffer_path << "\n";
+            return 0;
+        }
 
         // 3b) Yalnızca hız ölçümü istendiyse onu yap ve çık
         if (opt.benchmark) {
