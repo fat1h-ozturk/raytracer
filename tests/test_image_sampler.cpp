@@ -138,15 +138,27 @@ static void test_budget_weights() {
     w[5 * W + 5] = 1.0f;
     SampleBudget b = SampleBudget::from_weights(w, W, H, 4, 64);
     CHECK(b.at(5, 5) == 64);                            // sınıra dayandı
-    CHECK(b.at(0, 0) == 1);                             // kolay pikseller en az 1 alır
-    CHECK(b.average() <= 4.0);                          // bütçe aşılmadı
+    CHECK(b.at(0, 0) >= 1);                             // kolay pikseller en az 1 alır
+    CHECK(b.total() == W * H * 4);                      // bütçe tam harcandı, aşılmadı
 
     // Ağırlıklar orantılı dağıtılmalı: 3 kat ağırlık ~3 kat ekstra ışın
     std::vector<float> w2(W * H, 1.0f);
     for (int x = 0; x < W; ++x) w2[x] = 3.0f;           // ilk satır 3 kat zor
     SampleBudget b2 = SampleBudget::from_weights(w2, W, H, 8, 1000);
     CHECK(b2.at(0, 0) > b2.at(0, 5));
-    CHECK(b2.average() <= 8.0 && b2.average() > 7.0);
+    CHECK(b2.total() == W * H * 8);
+
+    // Rastgele ağırlıklarda da toplam tam bütçe, hiçbir piksel sınırı aşmaz
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> dist(0.0f, 1.0f);
+    std::vector<float> w3(W * H);
+    for (float& v : w3) v = dist(rng) * dist(rng);
+    SampleBudget b3 = SampleBudget::from_weights(w3, W, H, 7, 20);
+    CHECK(b3.total() == W * H * 7);
+    bool in_range = true;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) in_range = in_range && b3.at(x, y) >= 1 && b3.at(x, y) <= 20;
+    CHECK(in_range);
 
     CHECK_THROWS(SampleBudget::from_weights(w, W, H + 1, 4, 64), std::invalid_argument);
     CHECK_THROWS(SampleBudget::from_weights(w, W, H, 4, 2), std::invalid_argument);
