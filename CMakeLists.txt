@@ -21,6 +21,8 @@ add_library(rtcore
   src/raytracer.cpp   # render çekirdeği (Fatih)
   src/image.cpp       # görüntü, PNG/CSV yazma (Kerem)
   src/sampler.cpp     # ışın bütçesi dağıtıcısı (Kerem)
+  src/scene_io.cpp    # sahne dosyası okuyucu (Yunus Emre)
+  src/gbuffer.cpp     # ML için ilk geçiş dosyası
 )
 target_include_directories(rtcore PUBLIC src third_party)
 if(OpenMP_CXX_FOUND)
@@ -39,3 +41,8 @@ add_test(NAME raytracer COMMAND test_raytracer)
 add_executable(test_image_sampler tests/test_image_sampler.cpp)
 target_link_libraries(test_image_sampler PRIVATE rtcore)
 add_test(NAME image_sampler COMMAND test_image_sampler)
+
+# Veri üretimi (Yunus Emre): sahne üreteci ve sahne başına ilk geçiş + 4/16/256 ışınlı görüntüler
+add_executable(gen_scenes tools/gen_scenes.cpp)
+target_link_libraries(gen_scenes PRIVATE rtcore)
+add_executable(run_experiments scripts/run_experiments.cpp)
