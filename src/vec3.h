@@ -14,6 +14,9 @@ struct Vec3 {
 inline Vec3 operator+(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Vec3 operator-(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 
+// −V  (ters yön)
+inline Vec3 operator-(const Vec3& v) { return {-v.x, -v.y, -v.z}; }
+
 // t · D  (sayı ile vektör çarpımı)
 inline Vec3 operator*(double k, const Vec3& v) { return {k * v.x, k * v.y, k * v.z}; }
 
