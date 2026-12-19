@@ -1,6 +1,1 @@
-build/
-*.ppm
-out/
-.vs/
-cikti/
-*.png
+__pycache__/
