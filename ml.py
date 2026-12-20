@@ -1,5 +1,5 @@
 # Yalnızca ML eğitimi, tahmini ve eşit bütçe (uniform vs ML) MSE kıyaslaması.
-# Kullanım: python3 ml.py  (veya ../raytracer/.venv/bin/python ml.py)
+# Kullanım: /raytracer/.venv/bin/python ml.py
 
 import subprocess
 from pathlib import Path
